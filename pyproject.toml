@@ -1,0 +1,32 @@
+[project]
+name = "pretalx-acl"
+dynamic = ["version"]
+description = "Custom access control for pretalx events."
+readme = "README.rst"
+license = "Apache-2.0"
+authors = [{name = "Florian Mösch", email = "florian@moesch.org"}]
+requires-python = ">=3.13"
+
+[project.optional-dependencies]
+dev = ["pretalx[dev]"]
+
+[project.entry-points."pretalx.plugin"]
+pretalx_acl = "pretalx_acl:PretalxPluginMeta"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = {attr = "pretalx_acl.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["pretalx_acl*"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "pretalx.common.settings.test_settings"
+django_find_project = false
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

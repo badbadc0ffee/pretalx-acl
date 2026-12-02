@@ -1,0 +1,10 @@
+include LICENSE
+include README.rst
+include justfile
+include pyproject.toml
+include uv.lock
+prune tests
+recursive-include pretalx_acl *.py
+recursive-include pretalx_acl/locale *.mo *.po
+recursive-include pretalx_acl/static *
+recursive-include pretalx_acl/templates *
