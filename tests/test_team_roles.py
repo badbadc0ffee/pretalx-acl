@@ -238,6 +238,26 @@ def test_can_read_session_data_allows_access_to_submission_data(
     assert client.get(other_event.orga_urls.submissions).status_code == 200
 
 
+def test_can_read_session_data_allows_reading_submission_comments(
+    client, event, role_team
+):
+    TeamRoles.objects.create(team=role_team, can_read_session_data=True)
+    with scopes_disabled():
+        submission = event.submissions.create(
+            title="Example proposal", submission_type=event.cfp.default_type
+        )
+        submission.comments.create(
+            user=User.objects.create_user(email="commenter@example.org"),
+            text="Example comment",
+        )
+        member = role_team.members.get()
+        assert member.has_perm("submission.view_submissioncomment", submission)
+
+    response = client.get(submission.orga_urls.comments)
+    assert response.status_code == 200
+    assert b"Example comment" in response.content
+
+
 def test_can_read_speaker_profiles_grants_orga_list_speakerprofile(
     client, event, role_team
 ):

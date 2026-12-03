@@ -31,7 +31,14 @@ def extend_permissions():
     for role_name in ROLE_FIELDS:
         _extend_team_permission("event.orga_access_event", role_name, Event)
     _extend_team_permission(
-        "submission.orga_list_submission", "can_read_session_data", (Event, Submission)
+        "submission.orga_list_submission",
+        "can_read_session_data",
+        (Event, Submission),
+    )
+    _extend_team_permission(
+        "submission.view_submissioncomment",
+        "can_read_session_data",
+        Submission,
     )
     _extend_team_permission(
         "person.orga_list_speakerprofile",
