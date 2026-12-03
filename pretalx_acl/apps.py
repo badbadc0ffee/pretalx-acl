@@ -20,10 +20,12 @@ class PluginApp(AppConfig):
 
     def ready(self):
         from pretalx.orga.views.organiser import TeamView
+        from pretalx.orga.views.speaker import SpeakerToggleArrived
 
         from .forms import TeamForm
         from .permissions import extend_permissions
 
         settings.TEMPLATES[0]["DIRS"].append(Path(self.path) / "templates")
         TeamView.form_class = TeamForm
+        SpeakerToggleArrived.permission_required = "person.mark_arrived_speakerprofile"
         extend_permissions()

@@ -38,3 +38,8 @@ def extend_permissions():
         "can_read_speaker_profiles",
         (Event, SpeakerProfile),
     )
+    _extend_team_permission(
+        "person.mark_arrived_speakerprofile",
+        "can_mark_speakers_arrived",
+        (Event, SpeakerProfile),
+    )

@@ -3,10 +3,12 @@ import datetime as dt
 import pytest
 from bs4 import BeautifulSoup
 from django.urls import reverse
+from django.utils.timezone import now
 from django_scopes import scopes_disabled
 from pretalx.event.domain.event import create_event
 from pretalx.event.models import Organiser
 from pretalx.person.models import SpeakerProfile, User
+from pretalx.submission.models import SubmissionStates
 
 from pretalx_acl.models import TeamRoles
 
@@ -31,14 +33,15 @@ def event(client):
     )
     team.members.add(manager)
     client.force_login(manager)
+    today = now().date()
     with scopes_disabled():
         return create_event(
             organiser=organiser,
             name="Example Conference",
             slug="conference",
             locales=["en"],
-            date_from=dt.date(2027, 3, 1),
-            date_to=dt.date(2027, 3, 2),
+            date_from=today,
+            date_to=today + dt.timedelta(days=1),
             email="organiser@example.org",
             plugins="pretalx_acl",
         )
@@ -265,3 +268,40 @@ def test_can_read_speaker_profiles_grants_orga_list_speakerprofile(
     assert (listing.status_code, detail.status_code) == (200, 200)
     assert name.encode() in listing.content
     assert name.encode() in detail.content
+
+
+def test_can_mark_speakers_arrived_grants_mark_arrived_speakerprofile(event, role_team):
+    TeamRoles.objects.create(team=role_team, can_mark_speakers_arrived=True)
+    member = role_team.members.get()
+    permission = "person.mark_arrived_speakerprofile"
+    speaker = SpeakerProfile(event=event)
+
+    assert member.has_perm(permission, event)
+    assert member.has_perm(permission, speaker)
+
+
+def test_can_mark_speakers_arrived_allows_marking_arrival(client, event, role_team):
+    TeamRoles.objects.create(
+        team=role_team,
+        can_read_session_data=True,
+        can_read_speaker_profiles=True,
+        can_mark_speakers_arrived=True,
+    )
+    with scopes_disabled():
+        speaker = SpeakerProfile.objects.create(
+            event=event,
+            user=User.objects.create_user(email="speaker@example.org"),
+            name="Example speaker",
+        )
+        submission = event.submissions.create(
+            title="Example proposal",
+            submission_type=event.cfp.default_type,
+            state=SubmissionStates.ACCEPTED,
+        )
+        submission.speakers.add(speaker)
+
+    response = client.post(speaker.orga_urls.toggle_arrived)
+    assert response.status_code == 302
+    with scopes_disabled():
+        speaker.refresh_from_db()
+    assert speaker.has_arrived
