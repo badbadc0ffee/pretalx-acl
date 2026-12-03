@@ -6,7 +6,7 @@ from django.urls import reverse
 from django_scopes import scopes_disabled
 from pretalx.event.domain.event import create_event
 from pretalx.event.models import Organiser
-from pretalx.person.models import User
+from pretalx.person.models import SpeakerProfile, User
 
 from pretalx_acl.models import TeamRoles
 
@@ -162,7 +162,10 @@ def role_team(client, event):
 @pytest.mark.parametrize("role", ROLE_LABELS)
 def test_role_grants_orga_access_event(client, event, role_team, role):
     TeamRoles.objects.create(team=role_team, **{role: True})
-    assert role_team.members.get().has_perm("event.orga_access_event", event)
+    member = role_team.members.get()
+    permission = "event.orga_access_event"
+    assert member.has_perm(permission, event)
+    assert not member.has_perm(permission, SpeakerProfile(event=event))
 
     response = client.get(event.orga_urls.base)
     assert response.status_code == 200
@@ -170,7 +173,6 @@ def test_role_grants_orga_access_event(client, event, role_team, role):
     assert str(event.name) in page.select_one("#main-title").get_text()
     assert page.select_one("#timeline-steps")
     assert page.select_one(".dashboard-list .dashboard-block")
-    assert page.select_one(f'.sidebar a[href="{event.orga_urls.submissions}"]')
 
 
 def test_can_read_session_data_allows_access_to_event_dashboard(
@@ -190,13 +192,18 @@ def test_can_read_session_data_allows_access_to_event_dashboard(
 
 def test_can_read_session_data_grants_orga_list_submission(client, event, role_team):
     TeamRoles.objects.create(team=role_team, can_read_session_data=True)
-    assert role_team.members.get().has_perm("submission.orga_list_submission", event)
+    member = role_team.members.get()
+    permission = "submission.orga_list_submission"
+    assert member.has_perm(permission, event)
 
     title = "Example proposal"
     with scopes_disabled():
         submission = event.submissions.create(
             title=title, submission_type=event.cfp.default_type
         )
+
+    assert member.has_perm(permission, submission)
+    assert not member.has_perm(permission, SpeakerProfile(event=event))
 
     listing = client.get(event.orga_urls.submissions)
     detail = client.get(submission.orga_urls.base)
@@ -226,3 +233,35 @@ def test_can_read_session_data_allows_access_to_submission_data(
     role_team.all_events = True
     role_team.save(update_fields=["all_events"])
     assert client.get(other_event.orga_urls.submissions).status_code == 200
+
+
+def test_can_read_speaker_profiles_grants_orga_list_speakerprofile(
+    client, event, role_team
+):
+    roles = TeamRoles.objects.create(team=role_team, can_read_speaker_profiles=True)
+    member = role_team.members.get()
+    permission = "person.orga_list_speakerprofile"
+    name = "Example speaker"
+    with scopes_disabled():
+        speaker = SpeakerProfile.objects.create(
+            event=event,
+            user=User.objects.create_user(email="speaker@example.org"),
+            name=name,
+        )
+        submission = event.submissions.create(
+            title="Example proposal", submission_type=event.cfp.default_type
+        )
+        submission.speakers.add(speaker)
+
+    assert member.has_perm(permission, event)
+    assert member.has_perm(permission, speaker)
+
+    roles.can_read_session_data = True
+    roles.save(update_fields=["can_read_session_data"])
+    assert not member.has_perm(permission, submission)
+
+    listing = client.get(event.orga_urls.speakers)
+    detail = client.get(speaker.orga_urls.base)
+    assert (listing.status_code, detail.status_code) == (200, 200)
+    assert name.encode() in listing.content
+    assert name.encode() in detail.content

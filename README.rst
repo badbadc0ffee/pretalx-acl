@@ -5,6 +5,7 @@ After installing or updating the plugin, run ``python -m pretalx migrate``.
 Each extra team role grants ``event.orga_access_event`` for team events with
 the plugin enabled.
 The session data role also grants read access to submissions.
+The speaker profile role grants read access to profiles.
 
 Development
 -----------
