@@ -1,0 +1,29 @@
+{% extends "orga/generic/_form.html" %}
+{% load i18n %}
+
+{% block form %}
+    <span id="vars" remoteUrl="{{ request.organiser.orga_urls.user_search }}"></span>
+    <form method="post">
+        {% csrf_token %}
+        <legend id="permissions" class="mt-4">{% translate "Permissions" %}</legend>
+        {% include "common/forms/errors.html" %}
+        {{ form.name.as_field_group }}
+        {% include "orga/includes/event_scope_fields.html" %}
+        {% for field in form.permission_fields %}
+            {{ field.as_field_group }}
+        {% endfor %}
+        <div id="review-settings" class="collapse">
+            <div class="form-group row">
+                <div class="col-md-9 offset-md-3">
+                    <h3>{% translate "Review settings" %}</h3>
+                </div>
+            </div>
+            {{ form.force_hide_speaker_names.as_field_group }}
+            {{ form.limit_tracks.as_field_group }}
+        </div>
+        {% for field in form.extra_permission_fields %}
+            {{ field.as_field_group }}
+        {% endfor %}
+        {% include "orga/includes/submit_row.html" %}
+    </form>
+{% endblock form %}

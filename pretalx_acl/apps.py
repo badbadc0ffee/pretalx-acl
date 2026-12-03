@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from django.apps import AppConfig
+from django.conf import settings
 from django.utils.translation import gettext_lazy
 
 from . import __version__
@@ -14,3 +17,11 @@ class PluginApp(AppConfig):
         description = gettext_lazy("Custom access control for pretalx events.")
         version = __version__
         category = "FEATURE"
+
+    def ready(self):
+        from pretalx.orga.views.organiser import TeamView
+
+        from .forms import TeamForm
+
+        settings.TEMPLATES[0]["DIRS"].append(Path(self.path) / "templates")
+        TeamView.form_class = TeamForm

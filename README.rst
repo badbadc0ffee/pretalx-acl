@@ -1,9 +1,9 @@
 pretalx-acl
 ===========
 
-Skeleton for a pretalx plugin for custom access rules. The first planned rule
-will give members of a selected group read-only access to talks and speaker
-profiles. The group should not see rejected submissions.
+After installing or updating the plugin, run ``python -m pretalx migrate``.
+Team settings save the session data, speaker profiles, and speaker arrival
+roles. These options currently grant no permissions.
 
 Development
 -----------
