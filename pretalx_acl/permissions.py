@@ -36,7 +36,7 @@ def extend_permissions():
     _extend_team_permission(
         "person.orga_list_speakerprofile",
         "can_read_speaker_profiles",
-        (Event, SpeakerProfile),
+        (Event, SpeakerProfile, Submission),
     )
     _extend_team_permission(
         "person.mark_arrived_speakerprofile",

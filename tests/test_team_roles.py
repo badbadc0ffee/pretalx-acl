@@ -258,16 +258,40 @@ def test_can_read_speaker_profiles_grants_orga_list_speakerprofile(
 
     assert member.has_perm(permission, event)
     assert member.has_perm(permission, speaker)
+    assert member.has_perm(permission, submission)
 
     roles.can_read_session_data = True
     roles.save(update_fields=["can_read_session_data"])
-    assert not member.has_perm(permission, submission)
 
     listing = client.get(event.orga_urls.speakers)
     detail = client.get(speaker.orga_urls.base)
     assert (listing.status_code, detail.status_code) == (200, 200)
     assert name.encode() in listing.content
     assert name.encode() in detail.content
+
+
+def test_can_read_speaker_profiles_allows_access_to_submission_speakers(
+    client, event, role_team
+):
+    roles = TeamRoles.objects.create(team=role_team, can_read_session_data=True)
+    with scopes_disabled():
+        speaker = SpeakerProfile.objects.create(
+            event=event,
+            user=User.objects.create_user(email="speaker@example.org"),
+            name="Example speaker",
+        )
+        submission = event.submissions.create(
+            title="Example proposal", submission_type=event.cfp.default_type
+        )
+        submission.speakers.add(speaker)
+
+    assert client.get(submission.orga_urls.speakers).status_code == 404
+
+    roles.can_read_speaker_profiles = True
+    roles.save(update_fields=["can_read_speaker_profiles"])
+    response = client.get(submission.orga_urls.speakers)
+    assert response.status_code == 200
+    assert b"Example speaker" in response.content
 
 
 def test_can_mark_speakers_arrived_grants_mark_arrived_speakerprofile(event, role_team):
