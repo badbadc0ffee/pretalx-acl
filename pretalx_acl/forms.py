@@ -5,13 +5,7 @@ from pretalx.common.validators import validate_event_scope_coverage
 from pretalx.event.interfaces.forms import TeamForm as PretalxTeamForm
 from pretalx.event.validators.team import TEAM_PERMISSION_FIELDS
 
-from .models import TeamRoles
-
-ROLE_FIELDS = (
-    "can_read_session_data",
-    "can_read_speaker_profiles",
-    "can_mark_speakers_arrived",
-)
+from .models import ROLE_FIELDS, TeamRoles
 
 
 class TeamForm(PretalxTeamForm):

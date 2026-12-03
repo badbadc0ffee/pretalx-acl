@@ -22,6 +22,8 @@ class PluginApp(AppConfig):
         from pretalx.orga.views.organiser import TeamView
 
         from .forms import TeamForm
+        from .permissions import extend_permissions
 
         settings.TEMPLATES[0]["DIRS"].append(Path(self.path) / "templates")
         TeamView.form_class = TeamForm
+        extend_permissions()

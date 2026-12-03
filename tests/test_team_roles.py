@@ -8,6 +8,8 @@ from pretalx.event.domain.event import create_event
 from pretalx.event.models import Organiser
 from pretalx.person.models import User
 
+from pretalx_acl.models import TeamRoles
+
 pytestmark = pytest.mark.django_db
 
 ROLE_LABELS = {
@@ -39,6 +41,21 @@ def event(client):
             date_to=dt.date(2027, 3, 2),
             email="organiser@example.org",
             plugins="pretalx_acl",
+        )
+
+
+@pytest.fixture
+def other_event(event):
+    with scopes_disabled():
+        return create_event(
+            organiser=event.organiser,
+            name="Other Conference",
+            slug="other",
+            locales=event.locales,
+            date_from=event.date_from,
+            date_to=event.date_to,
+            email=event.email,
+            plugins=event.plugins,
         )
 
 
@@ -130,3 +147,82 @@ def test_team_still_requires_a_role_and_event_scope(
 
     assert response.status_code == 200
     assert not event.organiser.teams.filter(name="Incomplete team").exists()
+
+
+@pytest.fixture
+def role_team(client, event):
+    team = event.organiser.teams.create(name="Welcome team")
+    team.limit_events.add(event)
+    member = User.objects.create_user(email="member@example.org")
+    team.members.add(member)
+    client.force_login(member)
+    return team
+
+
+@pytest.mark.parametrize("role", ROLE_LABELS)
+def test_role_grants_orga_access_event(client, event, role_team, role):
+    TeamRoles.objects.create(team=role_team, **{role: True})
+    assert role_team.members.get().has_perm("event.orga_access_event", event)
+
+    response = client.get(event.orga_urls.base)
+    assert response.status_code == 200
+    page = BeautifulSoup(response.content, "html.parser")
+    assert str(event.name) in page.select_one("#main-title").get_text()
+    assert page.select_one("#timeline-steps")
+    assert page.select_one(".dashboard-list .dashboard-block")
+    assert page.select_one(f'.sidebar a[href="{event.orga_urls.submissions}"]')
+
+
+def test_can_read_session_data_allows_access_to_event_dashboard(
+    client, event, other_event, role_team
+):
+    TeamRoles.objects.create(team=role_team, can_read_session_data=True)
+    assert client.get(other_event.orga_urls.base).status_code == 404
+
+    event.plugins = ""
+    event.save(update_fields=["plugins"])
+    assert client.get(event.orga_urls.base).status_code == 404
+
+    role_team.all_events = True
+    role_team.save(update_fields=["all_events"])
+    assert client.get(other_event.orga_urls.base).status_code == 200
+
+
+def test_can_read_session_data_grants_orga_list_submission(client, event, role_team):
+    TeamRoles.objects.create(team=role_team, can_read_session_data=True)
+    assert role_team.members.get().has_perm("submission.orga_list_submission", event)
+
+    title = "Example proposal"
+    with scopes_disabled():
+        submission = event.submissions.create(
+            title=title, submission_type=event.cfp.default_type
+        )
+
+    listing = client.get(event.orga_urls.submissions)
+    detail = client.get(submission.orga_urls.base)
+    assert (listing.status_code, detail.status_code) == (200, 200)
+    assert title.encode() in listing.content
+    assert title.encode() in detail.content
+
+
+def test_can_read_session_data_allows_access_to_submission_data(
+    client, event, other_event, role_team
+):
+    roles = TeamRoles.objects.create(
+        team=role_team,
+        can_read_speaker_profiles=True,
+        can_mark_speakers_arrived=True,
+    )
+    assert client.get(event.orga_urls.submissions).status_code == 404
+
+    roles.can_read_session_data = True
+    roles.save(update_fields=["can_read_session_data"])
+    assert client.get(other_event.orga_urls.submissions).status_code == 404
+
+    event.plugins = ""
+    event.save(update_fields=["plugins"])
+    assert client.get(event.orga_urls.submissions).status_code == 404
+
+    role_team.all_events = True
+    role_team.save(update_fields=["all_events"])
+    assert client.get(other_event.orga_urls.submissions).status_code == 200

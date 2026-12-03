@@ -2,8 +2,9 @@ pretalx-acl
 ===========
 
 After installing or updating the plugin, run ``python -m pretalx migrate``.
-Team settings save the session data, speaker profiles, and speaker arrival
-roles. These options currently grant no permissions.
+Each extra team role grants ``event.orga_access_event`` for team events with
+the plugin enabled.
+The session data role also grants read access to submissions.
 
 Development
 -----------

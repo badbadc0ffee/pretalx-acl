@@ -1,5 +1,11 @@
 from django.db import models
 
+ROLE_FIELDS = (
+    "can_read_session_data",
+    "can_read_speaker_profiles",
+    "can_mark_speakers_arrived",
+)
+
 
 class TeamRoles(models.Model):
     team = models.OneToOneField(
