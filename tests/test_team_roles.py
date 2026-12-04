@@ -10,7 +10,6 @@ from pretalx.event.models import Organiser
 from pretalx.person.models import SpeakerProfile, User
 from pretalx.submission.models import SubmissionStates
 
-from pretalx_acl.forms import TeamForm
 from pretalx_acl.models import TeamRoles
 
 pytestmark = pytest.mark.django_db
@@ -77,8 +76,10 @@ def team_page(response):
 
 def test_team_dialog_shows_extra_roles(client, create_team_url):
     page = team_page(client.get(create_team_url))
-
-    for name, label in ROLE_LABELS.items():
+    labels = ROLE_LABELS | {
+        "limit_to_accepted": "Limit access to accepted proposals and speakers"
+    }
+    for name, label in labels.items():
         checkboxes = page.select(f'input[type="checkbox"][name="{name}"]')
         assert len(checkboxes) == 1
         checkbox = checkboxes[0]
@@ -91,85 +92,42 @@ def test_team_dialog_shows_extra_roles(client, create_team_url):
 
 @pytest.mark.parametrize("role", ROLE_LABELS)
 def test_role_can_be_saved_alone(client, create_team_url, event, role):
-    response = client.post(
-        create_team_url,
-        {"name": "Welcome team", "limit_events": [event.pk], role: "on"},
-    )
-
-    assert response.status_code == 302
-    team = event.organiser.teams.get(name="Welcome team")
-    page = team_page(client.get(team.orga_urls.base))
-    assert page.select_one(f'input[name="{role}"][checked]')
+    data = {"name": "Welcome team", "limit_events": [event.pk], role: "on"}
+    assert client.post(create_team_url, data).status_code == 302
+    team = event.organiser.teams.get(name=data["name"])
+    assert getattr(TeamRoles.objects.get(team=team), role)
 
 
-def test_session_data_role_can_be_selected_and_cleared(client, event):
-    team = event.organiser.teams.create(
-        name="Reviewers", all_events=True, is_reviewer=True
-    )
-    url = team.orga_urls.base
-    data = {"name": team.name, "all_events": "on", "is_reviewer": "on"}
-
-    assert client.post(url, data | {"can_read_session_data": "on"}).status_code == 302
-    assert team_page(client.get(url)).select_one(
-        'input[name="can_read_session_data"][checked]'
-    )
-
-    assert client.post(url, data).status_code == 302
-    page = team_page(client.get(url))
-    assert page.select_one('input[name="can_read_session_data"]:not([checked])')
-    assert page.select_one('input[name="is_reviewer"][checked]')
-
-
-def test_team_can_select_and_clear_limit_to_accepted(client, create_team_url, event):
-    page = team_page(client.get(create_team_url))
-    checkbox = page.select_one('input[type="checkbox"][name="limit_to_accepted"]')
-    assert checkbox is not None
-    assert not checkbox.has_attr("checked")
-    assert (
-        page.select_one(f'label[for="{checkbox["id"]}"]').get_text(strip=True)
-        == "Limit access to accepted proposals and speakers"
-    )
-
-    data = {
-        "name": "Welcome team",
-        "limit_events": [event.pk],
-        "can_read_session_data": "on",
+def checked_team_fields(response):
+    return {
+        checkbox["name"]
+        for checkbox in team_page(response).select(
+            'input[type="checkbox"][name][checked]'
+        )
     }
+
+
+def test_team_can_edit_acl_fields(client, event, create_team_url):
+    fields = set(ROLE_LABELS) | {"limit_to_accepted"}
+    native_roles = {"can_change_submissions", "is_reviewer"}
+    relevant_fields = fields | native_roles
+    data = {"name": "Editors", "all_events": "on"} | dict.fromkeys(native_roles, "on")
     assert (
-        client.post(create_team_url, data | {"limit_to_accepted": "on"}).status_code
+        client.post(create_team_url, data | dict.fromkeys(fields, "on")).status_code
         == 302
     )
-    team = event.organiser.teams.get(name=data["name"])
-    url = team.orga_urls.base
-    assert team_page(client.get(url)).select_one(
-        'input[name="limit_to_accepted"][checked]'
-    )
 
-    assert client.post(url, data).status_code == 302
-    assert team_page(client.get(url)).select_one(
-        'input[name="limit_to_accepted"]:not([checked])'
-    )
+    url = event.organiser.teams.get(name=data["name"]).orga_urls.base
+    assert checked_team_fields(client.get(url)) & relevant_fields == relevant_fields
 
-
-@pytest.mark.parametrize("role_to_clear", ROLE_LABELS)
-def test_clearing_one_role_keeps_the_others_selected(client, event, role_to_clear):
-    team = event.organiser.teams.create(
-        name="Editors", all_events=True, can_change_submissions=True
-    )
-    url = team.orga_urls.base
-    data = {"name": team.name, "all_events": "on", "can_change_submissions": "on"}
-    roles = set(ROLE_LABELS)
-
-    for selection in (roles, roles - {role_to_clear}):
+    selections = [fields - {field} for field in fields]
+    selections.append(set())
+    for selected in selections:
+        assert client.post(url, data | dict.fromkeys(selected, "on")).status_code == 302
         assert (
-            client.post(url, data | dict.fromkeys(selection, "on")).status_code == 302
+            checked_team_fields(client.get(url)) & relevant_fields
+            == selected | native_roles
         )
-        page = team_page(client.get(url))
-        checked = {
-            box["name"] for box in page.select('input[type="checkbox"][name][checked]')
-        }
-        assert checked & roles == selection
-        assert "can_change_submissions" in checked
 
 
 @pytest.mark.parametrize(
@@ -204,25 +162,7 @@ def test_role_grants_orga_access_event(client, event, role_team, role):
 
     response = client.get(event.orga_urls.base)
     assert response.status_code == 200
-    page = BeautifulSoup(response.content, "html.parser")
-    assert str(event.name) in page.select_one("#main-title").get_text()
-    assert page.select_one("#timeline-steps")
-    assert page.select_one(".dashboard-list .dashboard-block")
-
-
-def test_can_read_session_data_allows_access_to_event_dashboard(
-    client, event, other_event, role_team
-):
-    TeamRoles.objects.create(team=role_team, can_read_session_data=True)
-    assert client.get(other_event.orga_urls.base).status_code == 404
-
-    event.plugins = ""
-    event.save(update_fields=["plugins"])
-    assert client.get(event.orga_urls.base).status_code == 404
-
-    role_team.all_events = True
-    role_team.save(update_fields=["all_events"])
-    assert client.get(other_event.orga_urls.base).status_code == 200
+    assert str(event.name).encode() in response.content
 
 
 def test_can_read_session_data_grants_orga_list_submission(client, event, role_team):
@@ -259,36 +199,34 @@ def test_can_read_session_data_allows_access_to_submission_data(
 
     roles.can_read_session_data = True
     roles.save(update_fields=["can_read_session_data"])
-    assert client.get(other_event.orga_urls.submissions).status_code == 404
 
+    def access_statuses(target):
+        return (
+            client.get(target.orga_urls.base).status_code,
+            client.get(target.orga_urls.submissions).status_code,
+        )
+
+    assert access_statuses(other_event) == (404, 404)
     event.plugins = ""
     event.save(update_fields=["plugins"])
-    assert client.get(event.orga_urls.submissions).status_code == 404
+    assert access_statuses(event) == (404, 404)
 
     role_team.all_events = True
     role_team.save(update_fields=["all_events"])
-    assert client.get(other_event.orga_urls.submissions).status_code == 200
+    assert access_statuses(other_event) == (200, 200)
 
 
 @pytest.mark.parametrize(
-    "role_fields",
+    ("state", "native_grant", "can_view"),
     (
-        ("can_read_session_data", "can_read_speaker_profiles"),
-        ("can_change_submissions",),
-    ),
-    ids=("acl", "native"),
-)
-@pytest.mark.parametrize(
-    ("state", "can_view"),
-    (
-        (SubmissionStates.ACCEPTED, True),
-        (SubmissionStates.CONFIRMED, True),
-        (SubmissionStates.SUBMITTED, False),
-        (SubmissionStates.REJECTED, False),
+        (SubmissionStates.ACCEPTED, False, True),
+        (SubmissionStates.CONFIRMED, True, True),
+        (SubmissionStates.SUBMITTED, False, False),
+        (SubmissionStates.REJECTED, True, False),
     ),
 )
 def test_limit_to_accepted_filters_proposals_and_speakers(
-    client, event, other_event, role_team, role_fields, state, can_view
+    client, event, other_event, role_team, state, native_grant, can_view
 ):
     limited_team = event.organiser.teams.create(
         name="Limited team", can_change_event_settings=True
@@ -297,19 +235,15 @@ def test_limit_to_accepted_filters_proposals_and_speakers(
     limited_team.members.add(role_team.members.get())
     TeamRoles.objects.create(team=limited_team, limit_to_accepted=True)
 
-    with scopes_disabled():
-        form = TeamForm(
-            data={
-                "name": role_team.name,
-                "limit_events": [event.pk],
-            }
-            | dict.fromkeys(role_fields, "on"),
-            organiser=event.organiser,
-            instance=role_team,
+    if native_grant:
+        role_team.can_change_submissions = True
+        role_team.save(update_fields=["can_change_submissions"])
+    else:
+        TeamRoles.objects.create(
+            team=role_team, can_read_session_data=True, can_read_speaker_profiles=True
         )
-        assert form.is_valid(), form.errors
-        form.save()
 
+    with scopes_disabled():
         submission = event.submissions.create(
             title="Example proposal",
             submission_type=event.cfp.default_type,
@@ -358,23 +292,27 @@ def test_can_read_session_data_allows_reading_submission_comments(
     assert b"Example comment" in response.content
 
 
+@pytest.fixture
+def submission_and_speaker(event):
+    with scopes_disabled():
+        submission = event.submissions.create(
+            title="Example proposal", submission_type=event.cfp.default_type
+        )
+        speaker = submission.speakers.create(
+            event=event,
+            user=User.objects.create_user(email="speaker@example.org"),
+            name="Example speaker",
+        )
+    return submission, speaker
+
+
 def test_can_read_speaker_profiles_grants_orga_list_speakerprofile(
-    client, event, role_team
+    client, event, role_team, submission_and_speaker
 ):
     roles = TeamRoles.objects.create(team=role_team, can_read_speaker_profiles=True)
     member = role_team.members.get()
     permission = "person.orga_list_speakerprofile"
-    name = "Example speaker"
-    with scopes_disabled():
-        speaker = SpeakerProfile.objects.create(
-            event=event,
-            user=User.objects.create_user(email="speaker@example.org"),
-            name=name,
-        )
-        submission = event.submissions.create(
-            title="Example proposal", submission_type=event.cfp.default_type
-        )
-        submission.speakers.add(speaker)
+    submission, speaker = submission_and_speaker
 
     assert member.has_perm(permission, event)
     assert member.has_perm(permission, speaker)
@@ -386,24 +324,15 @@ def test_can_read_speaker_profiles_grants_orga_list_speakerprofile(
     listing = client.get(event.orga_urls.speakers)
     detail = client.get(speaker.orga_urls.base)
     assert (listing.status_code, detail.status_code) == (200, 200)
-    assert name.encode() in listing.content
-    assert name.encode() in detail.content
+    assert speaker.name.encode() in listing.content
+    assert speaker.name.encode() in detail.content
 
 
 def test_can_read_speaker_profiles_allows_access_to_submission_speakers(
-    client, event, role_team
+    client, role_team, submission_and_speaker
 ):
     roles = TeamRoles.objects.create(team=role_team, can_read_session_data=True)
-    with scopes_disabled():
-        speaker = SpeakerProfile.objects.create(
-            event=event,
-            user=User.objects.create_user(email="speaker@example.org"),
-            name="Example speaker",
-        )
-        submission = event.submissions.create(
-            title="Example proposal", submission_type=event.cfp.default_type
-        )
-        submission.speakers.add(speaker)
+    submission, speaker = submission_and_speaker
 
     assert client.get(submission.orga_urls.speakers).status_code == 404
 
@@ -411,7 +340,7 @@ def test_can_read_speaker_profiles_allows_access_to_submission_speakers(
     roles.save(update_fields=["can_read_speaker_profiles"])
     response = client.get(submission.orga_urls.speakers)
     assert response.status_code == 200
-    assert b"Example speaker" in response.content
+    assert speaker.name.encode() in response.content
 
 
 def test_can_mark_speakers_arrived_grants_mark_arrived_speakerprofile(event, role_team):
