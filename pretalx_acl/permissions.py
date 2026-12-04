@@ -1,6 +1,6 @@
 from pretalx.event.models import Event
 from pretalx.person.models import SpeakerProfile
-from pretalx.submission.models import Submission
+from pretalx.submission.models import Submission, SubmissionStates
 from rules import predicate, set_perm
 from rules.permissions import permissions
 
@@ -27,7 +27,28 @@ def _extend_team_permission(permission, role_name, object_types):
     set_perm(permission, permissions[permission] | has_team_role)
 
 
+def _is_limited_to_accepted(user):
+    return (
+        user.is_authenticated
+        and TeamRoles.objects.filter(
+            team__members=user, limit_to_accepted=True
+        ).exists()
+    )
+
+
 def extend_permissions():
+    from pretalx.submission.domain.queries import speaker, submission
+
+    submissions_for_user = submission.submissions_for_user
+
+    def accepted_submissions_for_user(event, user, review_context=False):
+        queryset = submissions_for_user(event, user, review_context=review_context)
+        if _is_limited_to_accepted(user):
+            return queryset.filter(state__in=SubmissionStates.accepted_states)
+        return queryset
+
+    submission.submissions_for_user = accepted_submissions_for_user
+    speaker.submissions_for_user = accepted_submissions_for_user
     for role_name in ROLE_FIELDS:
         _extend_team_permission("event.orga_access_event", role_name, Event)
     _extend_team_permission(

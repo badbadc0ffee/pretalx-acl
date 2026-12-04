@@ -19,13 +19,16 @@ class PluginApp(AppConfig):
         category = "FEATURE"
 
     def ready(self):
+        from .permissions import extend_permissions
+
+        # Install the proposal filter before Pretalx views import the query.
+        extend_permissions()
+
         from pretalx.orga.views.organiser import TeamView
         from pretalx.orga.views.speaker import SpeakerToggleArrived
 
         from .forms import TeamForm
-        from .permissions import extend_permissions
 
         settings.TEMPLATES[0]["DIRS"].append(Path(self.path) / "templates")
         TeamView.form_class = TeamForm
         SpeakerToggleArrived.permission_required = "person.mark_arrived_speakerprofile"
-        extend_permissions()

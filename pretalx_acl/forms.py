@@ -18,6 +18,9 @@ class TeamForm(PretalxTeamForm):
     can_mark_speakers_arrived = forms.BooleanField(
         label=_("Can mark speakers arrived"), required=False
     )
+    limit_to_accepted = forms.BooleanField(
+        label=_("Limit access to accepted proposals and speakers"), required=False
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -36,7 +39,11 @@ class TeamForm(PretalxTeamForm):
         return [self[name] for name in ROLE_FIELDS]
 
     def clean(self):
-        if not any(self.cleaned_data.get(name) for name in ROLE_FIELDS):
+        if not any(
+            self.cleaned_data.get(name)
+            for name in ROLE_FIELDS
+            if name != "limit_to_accepted"
+        ):
             return super().clean()
 
         # The plugin's roles satisfy the team form's required selection.

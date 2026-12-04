@@ -10,6 +10,7 @@ from pretalx.event.models import Organiser
 from pretalx.person.models import SpeakerProfile, User
 from pretalx.submission.models import SubmissionStates
 
+from pretalx_acl.forms import TeamForm
 from pretalx_acl.models import TeamRoles
 
 pytestmark = pytest.mark.django_db
@@ -117,6 +118,37 @@ def test_session_data_role_can_be_selected_and_cleared(client, event):
     page = team_page(client.get(url))
     assert page.select_one('input[name="can_read_session_data"]:not([checked])')
     assert page.select_one('input[name="is_reviewer"][checked]')
+
+
+def test_team_can_select_and_clear_limit_to_accepted(client, create_team_url, event):
+    page = team_page(client.get(create_team_url))
+    checkbox = page.select_one('input[type="checkbox"][name="limit_to_accepted"]')
+    assert checkbox is not None
+    assert not checkbox.has_attr("checked")
+    assert (
+        page.select_one(f'label[for="{checkbox["id"]}"]').get_text(strip=True)
+        == "Limit access to accepted proposals and speakers"
+    )
+
+    data = {
+        "name": "Welcome team",
+        "limit_events": [event.pk],
+        "can_read_session_data": "on",
+    }
+    assert (
+        client.post(create_team_url, data | {"limit_to_accepted": "on"}).status_code
+        == 302
+    )
+    team = event.organiser.teams.get(name=data["name"])
+    url = team.orga_urls.base
+    assert team_page(client.get(url)).select_one(
+        'input[name="limit_to_accepted"][checked]'
+    )
+
+    assert client.post(url, data).status_code == 302
+    assert team_page(client.get(url)).select_one(
+        'input[name="limit_to_accepted"]:not([checked])'
+    )
 
 
 @pytest.mark.parametrize("role_to_clear", ROLE_LABELS)
@@ -236,6 +268,74 @@ def test_can_read_session_data_allows_access_to_submission_data(
     role_team.all_events = True
     role_team.save(update_fields=["all_events"])
     assert client.get(other_event.orga_urls.submissions).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "role_fields",
+    (
+        ("can_read_session_data", "can_read_speaker_profiles"),
+        ("can_change_submissions",),
+    ),
+    ids=("acl", "native"),
+)
+@pytest.mark.parametrize(
+    ("state", "can_view"),
+    (
+        (SubmissionStates.ACCEPTED, True),
+        (SubmissionStates.CONFIRMED, True),
+        (SubmissionStates.SUBMITTED, False),
+        (SubmissionStates.REJECTED, False),
+    ),
+)
+def test_limit_to_accepted_filters_proposals_and_speakers(
+    client, event, other_event, role_team, role_fields, state, can_view
+):
+    limited_team = event.organiser.teams.create(
+        name="Limited team", can_change_event_settings=True
+    )
+    limited_team.limit_events.add(other_event)
+    limited_team.members.add(role_team.members.get())
+    TeamRoles.objects.create(team=limited_team, limit_to_accepted=True)
+
+    with scopes_disabled():
+        form = TeamForm(
+            data={
+                "name": role_team.name,
+                "limit_events": [event.pk],
+            }
+            | dict.fromkeys(role_fields, "on"),
+            organiser=event.organiser,
+            instance=role_team,
+        )
+        assert form.is_valid(), form.errors
+        form.save()
+
+        submission = event.submissions.create(
+            title="Example proposal",
+            submission_type=event.cfp.default_type,
+            state=state,
+        )
+        speaker = submission.speakers.create(
+            event=event,
+            user=User.objects.create_user(email="speaker@example.org"),
+            name="Example speaker",
+        )
+        if state in SubmissionStates.accepted_states:
+            pending = event.submissions.create(
+                title="Pending proposal", submission_type=event.cfp.default_type
+            )
+            pending.speakers.add(speaker)
+
+    proposals = client.get(event.orga_urls.submissions)
+    speakers = client.get(event.orga_urls.speakers)
+    assert (proposals.status_code, speakers.status_code) == (200, 200)
+    status = 200 if can_view else 404
+    assert (
+        b"Example proposal" in proposals.content,
+        b"Example speaker" in speakers.content,
+        client.get(submission.orga_urls.base).status_code,
+        client.get(speaker.orga_urls.base).status_code,
+    ) == (can_view, can_view, status, status)
 
 
 def test_can_read_session_data_allows_reading_submission_comments(

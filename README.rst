@@ -7,6 +7,8 @@ the plugin enabled.
 The session data role also grants read access to submissions and their comments.
 The speaker profile role grants read access to profiles.
 The arrival role allows marking speakers arrived.
+The team limit filters its members' results across events to accepted and
+confirmed proposals and their speakers.
 
 Development
 -----------
